@@ -26,6 +26,8 @@ def load_progress(output, config):
             raise ValueError("Saved results have no configuration to validate")
         return [], set()
     previous = json.loads(config_path.read_text())
+    if bool(previous.get("pooled", False)) != bool(config.get("pooled", False)):
+        raise ValueError("Resume pooling setting differs")
     for key in (
         "encoder",
         "dataset",
@@ -89,7 +91,20 @@ def write_metrics(output, rows):
     os.replace(temporary, output / "metrics.csv")
 
 
-def fit_candidates(clients, basis, rounds, lr, ridges, device, validation_every):
+def pool_clients(clients):
+    """One training/validation/test pool, retaining original clients for scoring."""
+    return [Client(*(np.concatenate([getattr(c, field) for c in clients])
+                     for field in ("x", "y", "vx", "vy", "tx", "ty")))]
+
+
+def scoring_weights(weights, evaluation_clients):
+    if len(weights) == 1 and len(evaluation_clients) > 1:
+        return np.repeat(weights, len(evaluation_clients), axis=0)
+    return weights
+
+
+def fit_candidates(clients, basis, rounds, lr, ridges, device, validation_every,
+                   evaluation_clients=None):
     """Exact ridge heads and averaged gradients from fixed training statistics.
 
     Statistics stay on CPU. Client chunks transfer to the selected device.
@@ -118,7 +133,10 @@ def fit_candidates(clients, basis, rounds, lr, ridges, device, validation_every)
                         weights.extend((b @ head).cpu().numpy())
                     gradient += ((gb @ head - z) @ head.transpose(-1, -2)).sum(0)
                 if validate:
-                    score = evaluate(clients, weights, "val", True)["macro"]
+                    validation_clients = clients if evaluation_clients is None else evaluation_clients
+                    score = evaluate(validation_clients,
+                                     scoring_weights(weights, validation_clients),
+                                     "val", True)["macro"]
                     if best is None or score > best["validation"]:
                         best = dict(
                             validation=score,
@@ -156,6 +174,8 @@ def main():
     p.add_argument("--image-size", type=int, default=224)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--device", default="auto")
+    p.add_argument("--pooled", action="store_true",
+                   help="Pool original clients for training; score on original test partitions")
     p.add_argument(
         "--resume", action="store_true", help="Continue matching saved results"
     )
@@ -283,6 +303,9 @@ def main():
             with temporary_preprocessing.open("wb") as handle:
                 np.savez_compressed(handle, **transform)
             os.replace(temporary_preprocessing, preprocessing)
+        evaluation_clients = clients
+        if args.pooled:
+            clients = pool_clients(clients)
         for init_seed in args.init_seeds:
             if all((data_seed, init_seed, k) in completed for k in args.dimensions):
                 continue
@@ -311,8 +334,11 @@ def main():
                     args.ridges,
                     device,
                     args.validation_every,
+                    evaluation_clients=evaluation_clients,
                 )
-                test = evaluate(clients, best["weights"], "test", True)
+                test = evaluate(evaluation_clients,
+                                scoring_weights(best["weights"], evaluation_clients),
+                                "test", True)
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
                 row = dict(
@@ -351,3 +377,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
