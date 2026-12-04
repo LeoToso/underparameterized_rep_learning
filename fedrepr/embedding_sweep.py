@@ -205,6 +205,15 @@ def main():
         args.batch_size,
         args.image_size,
     )
+    pretraining = encoder.metadata.get("pretraining", {})
+    if pretraining.get("pretraining_source") == "target_dataset":
+        if (args.dataset != pretraining["dataset"]
+                or args.data_seeds != [pretraining["data_seed"]]
+                or args.clients != pretraining["clients"]):
+            raise ValueError(
+                "Target-pretrained checkpoint requires the same dataset, "
+                "single data seed, and original client count used in pretraining"
+            )
     args.output.mkdir(parents=True, exist_ok=args.resume)
     previous_path = args.output / "config.json"
     if previous_path.exists():
@@ -246,6 +255,10 @@ def main():
         manifest = dict(
             ids=ids, sizes=[[len(c.x), len(c.vx), len(c.tx)] for c in clients]
         )
+        if pretraining.get("pretraining_source") == "target_dataset":
+            recorded = pretraining["partition_manifest"]
+            if manifest != {key: recorded[key] for key in ("ids", "sizes")}:
+                raise ValueError("Target-pretraining and downstream partitions differ")
         partition = args.output / f"partition_{data_seed}.json"
         if partition.exists() and json.loads(partition.read_text()) != manifest:
             raise ValueError("Resume client/data partition differs from the saved run")
