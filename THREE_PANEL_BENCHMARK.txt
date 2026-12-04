@@ -1,0 +1,43 @@
+From the experiment repository on your server run
+
+git pull --ff-only
+source .venv/bin/activate
+
+Then run
+
+python -u benchmark_and_plot.py --results embedding-runs/public --encoders dinov2 ibot --device cuda --output three-panel-results
+
+Add dinov3 imagenet-vit once their saved results exist.
+
+Each encoder/dataset pair produces one PNG/PDF with three panels:
+1. Saved mean client test accuracy versus k.
+2. Fresh mean alternating-round wall time versus k.
+3. Modeled total communication payload per round versus k.
+
+Timing uses each saved learned basis and its validation-selected ridge penalty.
+It measures five rounds after one warmup by default. Use --rounds and --warmup
+to change those counts. The same update sequence is benchmarked at every k,
+including k=384, with the full-dimensional shortcut disabled for this benchmark.
+The original saved accuracy comes from the original training procedure.
+
+The timing includes ridge head fitting, representation gradients, gradient
+aggregation, QR and CPU/GPU transfers performed by the centralized simulator.
+Encoder extraction, statistic preparation, validation and test evaluation are
+outside the round timer. The gradients and projections use float64.
+This measures the simulator's round computation, without network transfers or
+remote-client synchronization.
+
+Communication is computed as 2 * clients * 384 * k * bytes_per_scalar.
+It counts one gradient upload and one representation download per client.
+The default is eight bytes per scalar; --payload-bytes 4 models float32 payloads.
+Initialization traffic and protocol overhead are additional costs.
+
+Intervals are pointwise 95% Student t intervals. For several data partitions,
+initializations are first averaged within partitions. With one partition,
+intervals measure initialization/repetition variability conditional on that
+partition and encoder checkpoint. Timing repeats within each seed are averaged
+before constructing intervals. Communication is deterministic for a fixed
+client population and k.
+
+This standalone script does not change the main training source or repository.
+It creates a fresh output folder and saves measurements after each completed point.
