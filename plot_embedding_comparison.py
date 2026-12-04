@@ -93,9 +93,13 @@ def main():
             ax = axes[i, j]
             ax.plot(ks, mean, "o-", color="#2563eb", markersize=3)
             ax.fill_between(ks, mean - half, mean + half, color="#2563eb", alpha=0.2)
+            pretraining = config.get("encoder_metadata", {}).get("pretraining", {})
+            label = encoder
+            if pretraining.get("pretraining_source") == "target_dataset":
+                label = f"Target-trained ViT ({100 * pretraining['data_fraction']:g}%)"
             ax.set(
                 xlabel="Representation dimension k",
-                ylabel=f"{encoder}\nMean client test accuracy (%)",
+                ylabel=f"{label}\nMean client test accuracy (%)",
             )
             if i == 0:
                 ax.set_title("CIFAR" if j == 0 else "FEMNIST")
