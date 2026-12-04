@@ -115,6 +115,7 @@ def images(
     cifar_validation_fraction=0.2,
     raw_transform=None,
     use_pca=True,
+    return_raw=False,
 ):
     rng = np.random.default_rng(seed)
     raw, client_ids = [], []
@@ -261,6 +262,8 @@ def images(
         raise ValueError(
             "Partition left fewer than two clients; increase data or alpha"
         )
+    if return_raw:
+        return raw, client_ids
     if raw_transform is not None:
         raw = raw_transform(raw)
     if use_pca:
