@@ -110,6 +110,9 @@ def render(rows, output):
                             ci95_lower=scale*(mean-half),ci95_upper=scale*(mean+half),
                             independent_units=n))
                     means,widths=np.asarray(means),np.asarray(widths)
+                    # Keep pooled timings in the CSV, but omit their curve here.
+                    if field == "mean_round_seconds" and scenario == "pooled":
+                        continue
                     ax=axes[i,j]
                     ax.plot(ks,means,style,marker="o",markersize=3,color=color,
                             label="Federated" if scenario=="federated" else "Single client (pooled)")
