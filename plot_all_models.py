@@ -83,7 +83,7 @@ def render(rows, output):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     labels={"dinov2":"DINOv2","ibot":"iBOT","dinov3":"DINOv3",
-            "target-vit":"Target-trained ViT"}
+            "target-vit":"Encoder trained from scratch"}
     output.mkdir(parents=True,exist_ok=True)
     summary=[]
     for encoder in dict.fromkeys(r["encoder"] for r in rows):
