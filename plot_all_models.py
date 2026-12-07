@@ -87,10 +87,13 @@ def render(rows, output):
     output.mkdir(parents=True,exist_ok=True)
     summary=[]
     for encoder in dict.fromkeys(r["encoder"] for r in rows):
+        baseline = ("independent" if any(
+            r["encoder"] == encoder and r["scenario"] == "independent" for r in rows
+        ) else "pooled")
         fig,axes=plt.subplots(2,3,figsize=(14,7),layout="constrained")
         for i,dataset in enumerate(("cifar10","femnist")):
             for scenario,color,style in (("federated","#2563eb","-"),
-                                         ("pooled","#e07a24","--")):
+                                         (baseline,"#e07a24","--")):
                 selected=[r for r in rows if r["encoder"]==encoder and
                           r["dataset"]==dataset and r["scenario"]==scenario]
                 if not selected:
@@ -100,6 +103,8 @@ def render(rows, output):
                     ("test_macro",100.,"Mean client test accuracy (%)"),
                     ("mean_round_seconds",1.,"Mean update time per round (s)"),
                     ("communication_bytes",1./2**20,"Payload per round (MiB)"))):
+                    if scenario == "independent" and field != "test_macro":
+                        continue
                     means,widths=[],[]
                     for k in ks:
                         group=[r for r in selected if int(r["k"])==k]
@@ -111,11 +116,13 @@ def render(rows, output):
                             independent_units=n))
                     means,widths=np.asarray(means),np.asarray(widths)
                     # Keep both scenarios in the CSV; show single-client accuracy only.
-                    if field != "test_macro" and scenario == "pooled":
+                    if field != "test_macro" and scenario != "federated":
                         continue
                     ax=axes[i,j]
                     ax.plot(ks,means,style,marker="o",markersize=3,color=color,
-                            label="Federated" if scenario=="federated" else "Single client")
+                            label=("Federated" if scenario=="federated" else
+                                   "Single client" if scenario=="independent" else
+                                   "Centralized (all data)"))
                     ax.fill_between(ks,means-widths,means+widths,color=color,alpha=.18)
                     ax.set(xlabel="Representation dimension k",ylabel=ylabel)
                     if field == "test_macro":
@@ -230,6 +237,8 @@ def main():
     p.add_argument("--warmup",type=int,default=2)
     p.add_argument("--payload-bytes",type=int,choices=[4,8],default=8)
     p.add_argument("--plot-only",action="store_true")
+    p.add_argument("--single-client-results", type=Path,
+                   help="Corrected independent-client results; replaces centralized accuracy")
     args=p.parse_args()
     destination=args.suite/"analysis"
     metrics=destination/"three_panel_metrics.csv"
@@ -239,8 +248,31 @@ def main():
         complete=json.loads((destination/"complete.json").read_text())
         if complete["metrics_sha256"]!=digest(metrics):
             raise ValueError("Analysis CSV differs from completion record")
-        render(rows,destination/"figures")
+        figure_output = destination/"figures"
+        if args.single_client_results is not None:
+            root = args.single_client_results
+            local_metrics = root/"metrics.csv"
+            local_complete = json.loads((root/"complete.json").read_text())
+            if local_complete["metrics_sha256"] != digest(local_metrics):
+                raise ValueError("Independent-client result CSV changed")
+            if local_complete["federated_analysis_sha256"] != digest(metrics):
+                raise ValueError("Federated analysis differs from independent-client source")
+            rows = [r for r in rows if r["scenario"] == "federated"]
+            with local_metrics.open() as f:
+                independent = list(csv.DictReader(f))
+            key = lambda r: (r["encoder"], r["dataset"], int(r["data_seed"]),
+                             int(r["seed"]), int(r["k"]))
+            expected = {key(r) for r in rows}
+            local_keys = [key(r) for r in independent]
+            if (len(local_keys) != len(set(local_keys)) or set(local_keys) != expected
+                    or any(r["scenario"] != "independent" for r in independent)):
+                raise ValueError("Independent-client grid differs from federated analysis")
+            rows.extend(independent)
+            figure_output = root/"figures"
+        render(rows,figure_output)
         return
+    if args.single_client_results is not None:
+        p.error("--single-client-results requires --plot-only")
     if args.rounds<1 or args.warmup<0:
         p.error("Require positive rounds, nonnegative warmup")
     from fedrepr.encoders import resolve_device
@@ -276,3 +308,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
