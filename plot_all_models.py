@@ -99,7 +99,7 @@ def render(rows, output):
                 for j,(field,scale,ylabel) in enumerate((
                     ("test_macro",100.,"Mean client test accuracy (%)"),
                     ("mean_round_seconds",1.,"Mean update time per round (s)"),
-                    ("communication_bytes",1./2**20,"Modeled payload per round (MiB)"))):
+                    ("communication_bytes",1./2**20,"Payload per round (MiB)"))):
                     means,widths=[],[]
                     for k in ks:
                         group=[r for r in selected if int(r["k"])==k]
@@ -110,14 +110,23 @@ def render(rows, output):
                             ci95_lower=scale*(mean-half),ci95_upper=scale*(mean+half),
                             independent_units=n))
                     means,widths=np.asarray(means),np.asarray(widths)
-                    # Keep pooled timings in the CSV, but omit their curve here.
-                    if field == "mean_round_seconds" and scenario == "pooled":
+                    # Keep both scenarios in the CSV; show single-client accuracy only.
+                    if field != "test_macro" and scenario == "pooled":
                         continue
                     ax=axes[i,j]
                     ax.plot(ks,means,style,marker="o",markersize=3,color=color,
                             label="Federated" if scenario=="federated" else "Single client")
                     ax.fill_between(ks,means-widths,means+widths,color=color,alpha=.18)
                     ax.set(xlabel="Representation dimension k",ylabel=ylabel)
+                    if field == "test_macro":
+                        from matplotlib.ticker import NullLocator
+                        ax.set_xscale("log", base=2)
+                        ticks = sorted({min(ks), max(ks)} | {
+                            k for k in (2, 4, 8, 16, 32, 64, 128, 256)
+                            if min(ks) <= k <= max(ks)
+                        })
+                        ax.set_xticks(ticks, labels=[str(k) for k in ticks])
+                        ax.xaxis.set_minor_locator(NullLocator())
                     ax.spines[["top","right"]].set_visible(False)
                     ax.grid(axis="y",alpha=.18)
                     if j>0:
