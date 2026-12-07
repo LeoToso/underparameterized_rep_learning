@@ -115,7 +115,7 @@ def render(rows, output):
                         continue
                     ax=axes[i,j]
                     ax.plot(ks,means,style,marker="o",markersize=3,color=color,
-                            label="Federated" if scenario=="federated" else "Single client (pooled)")
+                            label="Federated" if scenario=="federated" else "Single client")
                     ax.fill_between(ks,means-widths,means+widths,color=color,alpha=.18)
                     ax.set(xlabel="Representation dimension k",ylabel=ylabel)
                     ax.spines[["top","right"]].set_visible(False)
