@@ -78,7 +78,7 @@ class SavedEmbeddings:
         return self.fallback(pixels)
 
 
-def render(rows, output):
+def render(rows, output, federated_only=False):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -92,8 +92,10 @@ def render(rows, output):
         ) else "pooled")
         fig,axes=plt.subplots(2,3,figsize=(14,7),layout="constrained")
         for i,dataset in enumerate(("cifar10","femnist")):
-            for scenario,color,style in (("federated","#2563eb","-"),
-                                         (baseline,"#e07a24","--")):
+            scenarios = [("federated","#2563eb","-")]
+            if not federated_only:
+                scenarios.append((baseline,"#e07a24","--"))
+            for scenario,color,style in scenarios:
                 selected=[r for r in rows if r["encoder"]==encoder and
                           r["dataset"]==dataset and r["scenario"]==scenario]
                 if not selected:
@@ -237,9 +239,13 @@ def main():
     p.add_argument("--warmup",type=int,default=2)
     p.add_argument("--payload-bytes",type=int,choices=[4,8],default=8)
     p.add_argument("--plot-only",action="store_true")
+    p.add_argument("--federated-only",action="store_true",
+                   help="Plot saved original client-average federated results only")
     p.add_argument("--single-client-results", type=Path,
                    help="Corrected independent-client results; replaces centralized accuracy")
     args=p.parse_args()
+    if args.federated_only and (not args.plot_only or args.single_client_results is not None):
+        p.error("--federated-only requires --plot-only without --single-client-results")
     destination=args.suite/"analysis"
     metrics=destination/"three_panel_metrics.csv"
     if args.plot_only:
@@ -269,7 +275,10 @@ def main():
                 raise ValueError("Independent-client grid differs from federated analysis")
             rows.extend(independent)
             figure_output = root/"figures"
-        render(rows,figure_output)
+        if args.federated_only:
+            rows = [r for r in rows if r["scenario"] == "federated"]
+            figure_output = destination/"figures_federated"
+        render(rows,figure_output,federated_only=args.federated_only)
         return
     if args.single_client_results is not None:
         p.error("--single-client-results requires --plot-only")
